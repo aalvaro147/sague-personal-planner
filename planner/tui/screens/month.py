@@ -11,7 +11,7 @@ from textual.binding import Binding
 from textual.containers import Grid, Horizontal, Vertical, VerticalScroll
 from textual.events import Click, Resize
 from textual.screen import Screen
-from textual.widgets import Button, Footer, Header, Input, Label, ListItem, ListView, Static
+from textual.widgets import Button, Footer, Header, Input, Label, ListItem, ListView, Select, Static
 
 from planner import calendar_view, clock, core
 from planner.tui.screens.event_form import EventForm
@@ -89,8 +89,20 @@ class MonthScreen(Screen):
         self._last_clicked_date: date | None = None
 
     def compose(self) -> ComposeResult:
-        with Horizontal(classes="top-nav"):
-            yield Label("MONTHLY OVERVIEW", classes="brand")
+        with Horizontal(classes="top-nav minimal-nav"):
+            yield Label("SAGE", classes="brand")
+            yield Select(
+                [
+                    ("Diaria", "agenda"),
+                    ("Semanal", "week"),
+                    ("Mensual", "month"),
+                ],
+                value="month",
+                allow_blank=False,
+                id="view-select",
+            )
+            yield Button("Plan tomorrow", id="plan-tomorrow", classes="nav-btn")
+            yield Button("Close the day", id="close-day", classes="nav-btn")
             yield Button("Undo", id="undo")
             yield Button("Redo", id="redo")
             yield Button("Add task", id="add-task", variant="primary")
@@ -294,9 +306,20 @@ class MonthScreen(Screen):
                 except ValueError:
                     pass
 
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "view-select":
+            if event.value == "agenda":
+                self.app.switch_mode("default")
+            elif event.value == "week":
+                self.app.switch_mode("week")
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id or ""
-        if button_id == "previous-month":
+        if button_id in {"plan-tomorrow", "btn-plan-tomorrow"}:
+            self.app.action_plan_tomorrow()
+        elif button_id in {"close-day", "btn-close-day"}:
+            self.app.action_close_day()
+        elif button_id == "previous-month":
             self.action_previous_month()
         elif button_id == "next-month":
             self.action_next_month()

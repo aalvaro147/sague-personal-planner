@@ -47,6 +47,16 @@ class TaskForm(ModalScreen[bool]):
                 id="task-priority",
             )
             yield Static("", classes="field-error", id="task-priority-error")
+            projects = core.list_projects()
+            if projects:
+                proj_options = [("Sin proyecto", "none")] + [(p["name"], p["id"]) for p in projects]
+                initial_proj = task.project_id if task and task.project_id else "none"
+                yield Select(
+                    proj_options,
+                    value=initial_proj,
+                    prompt="Project",
+                    id="task-project",
+                )
             with Collapsible(
                 title="Notes (optional)",
                 collapsed=task.notes is None if task else True,
@@ -126,6 +136,11 @@ class TaskForm(ModalScreen[bool]):
                 due,
                 self.task_data.recurrence if self.task_data else None,
             )
+            proj_select = self.query("#task-project")
+            project_id = None
+            if proj_select and proj_select.first().value != "none" and proj_select.first().value is not Select.BLANK:
+                project_id = str(proj_select.first().value)
+
             if self.task_data is not None:
                 core.edit_task_details(
                     self.task_data.id,
@@ -134,6 +149,7 @@ class TaskForm(ModalScreen[bool]):
                     priority=priority,
                     recurrence=recurrence,
                     notes=notes,
+                    project_id=project_id,
                 )
                 self.dismiss(True)
                 return
@@ -154,6 +170,7 @@ class TaskForm(ModalScreen[bool]):
                 "priority": str(priority),
                 "recurrence": recurrence,
                 "notes": notes,
+                "project_id": project_id,
                 "block_date": None,
                 "start": start,
                 "end": end,
@@ -210,6 +227,7 @@ class TaskForm(ModalScreen[bool]):
                     values["priority"],
                     values["recurrence"],
                     notes=values.get("notes"),
+                    project_id=values.get("project_id"),
                 )
             else:
                 core.create_task_with_block(
@@ -221,6 +239,7 @@ class TaskForm(ModalScreen[bool]):
                     values["priority"],
                     values["recurrence"],
                     notes=values.get("notes"),
+                    project_id=values.get("project_id"),
                 )
         except (OSError, ValueError) as error:
             self._show_message("task-feedback", str(error))

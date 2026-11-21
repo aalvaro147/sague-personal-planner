@@ -158,6 +158,10 @@ class PlannerApp(App[None]):
             self.action_undo()
         elif event.button.id == "redo":
             self.action_redo()
+        elif event.button.id in {"plan-tomorrow", "btn-plan-tomorrow"}:
+            self.action_plan_tomorrow()
+        elif event.button.id in {"close-day", "btn-close-day"}:
+            self.action_close_day()
         elif event.button.id == "open-habits":
             self.action_habits()
         elif event.button.id == "open-month":

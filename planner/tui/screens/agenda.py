@@ -7,7 +7,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical
 from textual.events import Resize
 from textual.screen import Screen
-from textual.widgets import Button, Input, Label, ListItem, ListView, Static
+from textual.widgets import Button, Input, Label, ListItem, ListView, Select, Static
 
 from planner import clock, core
 from planner.tui.screens.block_form import BlockForm
@@ -37,6 +37,7 @@ class AgendaScreen(Screen):
         self.entries: list[core.AgendaEntry] = []
         self.agenda_rows: list[dict[str, Any]] = []
         self.unplanned_tasks: list[core.Task] = []
+        self.unplanned_task_rows: list[dict[str, Any]] = []
         self.notes: list[dict[str, Any]] = []
         self.selected_agenda_entry: core.AgendaEntry | None = None
         self.selected_unplanned_task: core.Task | None = None
@@ -45,42 +46,54 @@ class AgendaScreen(Screen):
         self.initial_mount = True
 
     def compose(self) -> ComposeResult:
-        with Horizontal(classes="top-nav"):
-            yield Label("PERSONAL PLANNER", classes="brand")
-            yield Button("Undo", id="undo")
-            yield Button("Redo", id="redo")
-            yield Button("Add task", id="add-task", variant="primary")
-            yield Button("Month", id="open-month")
-            yield Button("Week", id="open-week")
-            yield Button("Tasks", id="open-tasks")
-            yield Button("Events", id="open-events")
-            yield Button("Notes", id="open-notes")
-            yield Button("Habits", id="open-habits")
-        with Horizontal(classes="date-toolbar", id="date-toolbar"):
-            yield Button("Previous", id="previous-day")
-            yield Button("Today", id="today")
-            yield Button("Next", id="next-day")
-            yield Button("Go", id="jump-date", variant="primary")
+        with Horizontal(classes="top-nav minimal-nav"):
+            yield Label("SAGE", classes="brand")
+            yield Select(
+                [
+                    ("Diaria", "agenda"),
+                    ("Semanal", "week"),
+                    ("Mensual", "month"),
+                ],
+                value="agenda",
+                allow_blank=False,
+                id="view-select",
+            )
+            yield Button("Plan tomorrow", id="plan-tomorrow", classes="nav-btn")
+            yield Button("Close the day", id="close-day", classes="nav-btn")
+
         with Horizontal(id="agenda-layout"):
             with Vertical(id="agenda-main"):
+                with Horizontal(classes="date-toolbar", id="date-toolbar"):
+                    yield Button("◀", id="previous-day", classes="date-btn")
+                    yield Button("Hoy", id="today", classes="date-btn")
+                    yield Button("▶", id="next-day", classes="date-btn")
+                    yield Button("Ir", id="jump-date", variant="primary", classes="date-btn")
                 yield Label("", id="agenda-heading", classes="section-heading")
                 yield Static("", id="agenda-progress-bar", classes="agenda-progress-bar")
                 yield Static("✓ Done  ! Missed  ▶ Current  · Upcoming", id="agenda-legend", classes="agenda-legend")
                 yield ListView(id="agenda-list", initial_index=None)
                 with Horizontal(classes="action-bar"):
-                    yield Button("Add event", id="add-event", variant="primary")
-                    yield Button("Plan selected task", id="schedule-task")
-                    yield Button("Move / edit selected", id="edit-agenda-item")
-                    yield Button("Remove selected", id="remove-agenda-item", variant="error")
+                    yield Button("+ Evento", id="add-event", variant="primary")
+                    yield Button("Plan", id="schedule-task")
+                    yield Button("Editar", id="edit-agenda-item")
+                    yield Button("Eliminar", id="remove-agenda-item", variant="error")
                 with Vertical(id="agenda-notes-container"):
                     with Horizontal(classes="action-bar notes-header-bar"):
                         yield Label("Notes", classes="section-heading")
                         yield Button("Add note", id="add-agenda-note", variant="primary")
                     yield ListView(id="agenda-notes-list", initial_index=None)
+
             with Vertical(id="agenda-sidebar"):
-                yield Label("Unplanned tasks", classes="section-heading")
+                with Horizontal(classes="tasks-header-bar"):
+                    yield Label("Tareas por Proyecto", classes="section-heading")
+                    yield Button("+ Proyecto", id="add-project", variant="primary")
+                    yield Button("+ Tarea", id="add-task")
                 yield ListView(id="unplanned-list", initial_index=None)
-                yield Button("Schedule selected task", id="schedule-unplanned", variant="primary")
+                with Horizontal(classes="action-bar"):
+                    yield Button("Schedule selected task", id="schedule-unplanned", variant="primary")
+                    yield Button("Completar", id="complete-task")
+                    yield Button("Editar", id="edit-task")
+                    yield Button("Eliminar", id="delete-task", variant="error")
                 yield Static("", id="agenda-status", classes="status")
 
     async def on_mount(self) -> None:
@@ -119,7 +132,8 @@ class AgendaScreen(Screen):
             main.styles.width = "1fr"
         else:
             sidebar.styles.display = "block"
-            main.styles.width = "3fr"
+            main.styles.width = "1fr"
+            sidebar.styles.width = "1fr"
 
         notes_lists = self.query("#agenda-notes-list")
         if notes_lists:
@@ -140,7 +154,20 @@ class AgendaScreen(Screen):
                     if statics:
                         statics.first().update(lbl)
 
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "view-select":
+            if event.value == "week":
+                self.app.switch_mode("week")
+            elif event.value == "month":
+                self.app.switch_mode("month")
+
     def on_screen_resume(self) -> None:
+        try:
+            view_sel = self.query_one("#view-select", Select)
+            if view_sel.value != "agenda":
+                view_sel.value = "agenda"
+        except Exception:
+            pass
         self.run_worker(self._async_refresh_preserved, exclusive=True)
 
     async def refresh_data(
@@ -249,16 +276,122 @@ class AgendaScreen(Screen):
                 await agenda_list.append(now_item)
                 self.agenda_rows.append({"kind": "now_line", "start": now_str, "end": now_str})
 
-            for task in self.unplanned_tasks:
-                due_label = task.due.isoformat() if task.due else "No due date"
-                await unplanned_list.append(
-                    ListItem(
-                        Static(
-                            f"{task.title}\n{due_label} · "
-                            f"{PRIORITY_LABELS.get(task.priority, task.priority)}"
-                        )
-                    )
+            projects = core.list_projects()
+            pending_tasks = core.pending_tasks()
+
+            project_map: dict[str | None, list[core.Task]] = {}
+            for p in projects:
+                project_map[p["id"]] = []
+            project_map[None] = []
+
+            for task in pending_tasks:
+                if task.project_id and task.project_id in project_map:
+                    project_map[task.project_id].append(task)
+                else:
+                    project_map[None].append(task)
+
+            self.unplanned_task_rows = []
+            today = clock.today()
+
+            for p in projects:
+                p_tasks = project_map.get(p["id"], [])
+                p_name = p.get("name", "Project")
+                header_item = ListItem(
+                    Static(f"📁 {p_name} ({len(p_tasks)})", classes="project-group-header"),
+                    classes="project-header-item",
+                    disabled=True,
                 )
+                await unplanned_list.append(header_item)
+                self.unplanned_task_rows.append({"kind": "header", "project": p})
+
+                if not p_tasks:
+                    empty_item = ListItem(
+                        Static("   (Sin tareas pendientes)", classes="empty-project-label"),
+                        classes="empty-project-item",
+                        disabled=True,
+                    )
+                    await unplanned_list.append(empty_item)
+                    self.unplanned_task_rows.append({"kind": "empty"})
+                else:
+                    for task in p_tasks:
+                        due_str = ""
+                        is_overdue = False
+                        if task.due:
+                            if task.due < today:
+                                due_str = f" · Vence: {task.due.isoformat()}"
+                                is_overdue = True
+                            elif task.due == today:
+                                due_str = " · Hoy"
+                            else:
+                                due_str = f" · {task.due.isoformat()}"
+                        prio_str = f" · {PRIORITY_LABELS.get(task.priority, task.priority)}" if task.priority != "media" else ""
+                        block_str = f" · {len(task.blocks)} blk" if task.blocks else ""
+                        rec_str = " ↻" if task.recurrence else ""
+                        line = f"  ○ {task.title}{rec_str}{due_str}{prio_str}{block_str}"
+                        item_classes = ["task-item-row"]
+                        if is_overdue:
+                            item_classes.append("overdue")
+                        task_item = ListItem(Static(line), classes=" ".join(item_classes))
+                        await unplanned_list.append(task_item)
+                        self.unplanned_task_rows.append({"kind": "task", "task": task})
+
+            no_proj_tasks = project_map.get(None, [])
+            if no_proj_tasks or not projects:
+                header_title = "📁 Sin proyecto" if projects else "📁 Tareas"
+                header_item = ListItem(
+                    Static(f"{header_title} ({len(no_proj_tasks)})", classes="project-group-header"),
+                    classes="project-header-item",
+                    disabled=True,
+                )
+                await unplanned_list.append(header_item)
+                self.unplanned_task_rows.append({"kind": "header", "project": None})
+
+                if not no_proj_tasks:
+                    empty_item = ListItem(
+                        Static("   (Sin tareas pendientes)", classes="empty-project-label"),
+                        classes="empty-project-item",
+                        disabled=True,
+                    )
+                    await unplanned_list.append(empty_item)
+                    self.unplanned_task_rows.append({"kind": "empty"})
+                else:
+                    for task in no_proj_tasks:
+                        due_str = ""
+                        is_overdue = False
+                        if task.due:
+                            if task.due < today:
+                                due_str = f" · Vence: {task.due.isoformat()}"
+                                is_overdue = True
+                            elif task.due == today:
+                                due_str = " · Hoy"
+                            else:
+                                due_str = f" · {task.due.isoformat()}"
+                        prio_str = f" · {PRIORITY_LABELS.get(task.priority, task.priority)}" if task.priority != "media" else ""
+                        block_str = f" · {len(task.blocks)} blk" if task.blocks else ""
+                        rec_str = " ↻" if task.recurrence else ""
+                        line = f"  ○ {task.title}{rec_str}{due_str}{prio_str}{block_str}"
+                        item_classes = ["task-item-row"]
+                        if is_overdue:
+                            item_classes.append("overdue")
+                        task_item = ListItem(Static(line), classes=" ".join(item_classes))
+                        await unplanned_list.append(task_item)
+                        self.unplanned_task_rows.append({"kind": "task", "task": task})
+
+            task_indices = [i for i, r in enumerate(self.unplanned_task_rows) if r.get("kind") == "task"]
+            if self.selected_unplanned_task:
+                curr_id = self.selected_unplanned_task.id
+                found_idx = next((i for i in task_indices if self.unplanned_task_rows[i]["task"].id == curr_id), None)
+                if found_idx is not None:
+                    unplanned_list.index = found_idx
+                    self.selected_unplanned_task = self.unplanned_task_rows[found_idx]["task"]
+                elif task_indices:
+                    unplanned_list.index = task_indices[0]
+                    self.selected_unplanned_task = self.unplanned_task_rows[task_indices[0]]["task"]
+                else:
+                    self.selected_unplanned_task = None
+            elif task_indices:
+                unplanned_list.index = task_indices[0]
+                self.selected_unplanned_task = self.unplanned_task_rows[task_indices[0]]["task"]
 
             weekday = self.selected_date.strftime("%A")
             self.query_one("#agenda-heading", Label).update(
@@ -354,8 +487,12 @@ class AgendaScreen(Screen):
                 self.selected_agenda_entry = self._find_matching_entry(row)
                 self.selected_item_id = row.get("id")
         elif event.list_view.id == "unplanned-list":
-            if event.list_view.index is not None and event.list_view.index < len(self.unplanned_tasks):
-                self.selected_unplanned_task = self.unplanned_tasks[event.list_view.index]
+            if event.list_view.index is not None and event.list_view.index < len(self.unplanned_task_rows):
+                row = self.unplanned_task_rows[event.list_view.index]
+                if row.get("kind") == "task":
+                    self.selected_unplanned_task = row["task"]
+                else:
+                    self.selected_unplanned_task = None
 
     def on_list_view_selected(self, event: ListView.Selected) -> None:
         if event.list_view.id == "agenda-list":
@@ -364,8 +501,10 @@ class AgendaScreen(Screen):
                 self.selected_agenda_entry = self._find_matching_entry(row)
                 self.selected_item_id = row.get("id")
         elif event.list_view.id == "unplanned-list":
-            if event.index < len(self.unplanned_tasks):
-                self.selected_unplanned_task = self.unplanned_tasks[event.index]
+            if event.index < len(self.unplanned_task_rows):
+                row = self.unplanned_task_rows[event.index]
+                if row.get("kind") == "task":
+                    self.selected_unplanned_task = row["task"]
         elif event.list_view.id == "agenda-notes-list":
             if event.index < len(self.notes):
                 note = self.notes[event.index]
@@ -384,6 +523,12 @@ class AgendaScreen(Screen):
             self.action_today()
         elif button_id == "jump-date":
             self.jump_to_date()
+        elif button_id in {"plan-tomorrow", "btn-plan-tomorrow"}:
+            self.app.action_plan_tomorrow()
+        elif button_id in {"close-day", "btn-close-day"}:
+            self.app.action_close_day()
+        elif button_id == "add-project":
+            self.action_add_project()
         elif button_id == "open-month":
             self.app.switch_mode("month")
         elif button_id == "open-tasks":
@@ -408,6 +553,12 @@ class AgendaScreen(Screen):
             self.edit_item()
         elif button_id == "remove-agenda-item":
             self.remove_item()
+        elif button_id == "complete-task":
+            self.action_complete_selected_task()
+        elif button_id == "edit-task":
+            self.action_edit_selected_task()
+        elif button_id == "delete-task":
+            self.action_delete_selected_task()
 
     def action_toggle_block_status(self) -> None:
         entry = self.selected_agenda_entry
@@ -496,12 +647,64 @@ class AgendaScreen(Screen):
     def plan_selected_task(self) -> None:
         task = self.selected_unplanned_task
         if task is None:
-            self.app.notify("Select an unplanned task first.", severity="warning")
-            return
+            if self.unplanned_tasks:
+                task = self.unplanned_tasks[0]
+            else:
+                self.app.notify("Select a task first.", severity="warning")
+                return
         self.app.push_screen(
             BlockForm(task=task, selected_date=self.selected_date),
             self._after_form,
         )
+
+    def action_add_project(self) -> None:
+        from planner.tui.screens.projects import ProjectForm
+        self.app.push_screen(
+            ProjectForm(),
+            lambda res: self.run_worker(self.refresh_data, exclusive=True) if res else None,
+        )
+
+    def action_complete_selected_task(self) -> None:
+        task = self.selected_unplanned_task
+        if task is None:
+            self.app.notify("Select a task first.", severity="warning")
+            return
+        try:
+            core.complete_task(task.id)
+            self.app.notify(f'Completed: "{task.title}"')
+            self.run_worker(self.refresh_data, exclusive=True)
+        except Exception as error:
+            self.app.notify(str(error), severity="warning")
+
+    def action_edit_selected_task(self) -> None:
+        task = self.selected_unplanned_task
+        if task is None:
+            self.app.notify("Select a task first.", severity="warning")
+            return
+        self.app.push_screen(
+            TaskForm(task=task, default_date=self.selected_date),
+            self._after_form,
+        )
+
+    def action_delete_selected_task(self) -> None:
+        task = self.selected_unplanned_task
+        if task is None:
+            self.app.notify("Select a task first.", severity="warning")
+            return
+        self.app.push_screen(
+            ConfirmDialog(f'Delete task "{task.title}"?', "Delete"),
+            lambda confirmed: self._delete_task_confirmed(task.id, confirmed),
+        )
+
+    def _delete_task_confirmed(self, task_id: str, confirmed: bool) -> None:
+        if not confirmed:
+            return
+        try:
+            core.delete_task(task_id)
+            self.app.notify("Task deleted.")
+            self.run_worker(self.refresh_data, exclusive=True)
+        except Exception as error:
+            self.app.notify(str(error), severity="warning")
 
     def add_item(self) -> None:
         self.app.push_screen(

@@ -4,7 +4,7 @@ from textual.app import ComposeResult
 from textual.containers import Horizontal, Vertical, VerticalScroll
 from textual.events import Resize
 from textual.screen import Screen
-from textual.widgets import Button, Input, Label, ListItem, ListView, Static
+from textual.widgets import Button, Input, Label, ListItem, ListView, Select, Static
 
 from planner import clock, core
 from planner.tui.screens.block_form import BlockForm
@@ -41,8 +41,20 @@ class WeekScreen(Screen):
         self.selected_entry: tuple[date, core.AgendaEntry] | None = None
 
     def compose(self) -> ComposeResult:
-        with Horizontal(classes="top-nav"):
-            yield Label("WEEKLY AGENDA", classes="brand")
+        with Horizontal(classes="top-nav minimal-nav"):
+            yield Label("SAGE", classes="brand")
+            yield Select(
+                [
+                    ("Diaria", "agenda"),
+                    ("Semanal", "week"),
+                    ("Mensual", "month"),
+                ],
+                value="week",
+                allow_blank=False,
+                id="view-select",
+            )
+            yield Button("Plan tomorrow", id="plan-tomorrow", classes="nav-btn")
+            yield Button("Close the day", id="close-day", classes="nav-btn")
             yield Button("Day", id="open-day")
             yield Button("Add task", id="add-task", variant="primary")
             yield Button("Tasks", id="open-tasks")
@@ -219,9 +231,20 @@ class WeekScreen(Screen):
         self._select_day_list_entry(event.list_view, event.index)
         self.open_selected_day()
 
+    def on_select_changed(self, event: Select.Changed) -> None:
+        if event.select.id == "view-select":
+            if event.value == "agenda":
+                self.app.switch_mode("default")
+            elif event.value == "month":
+                self.app.switch_mode("month")
+
     def on_button_pressed(self, event: Button.Pressed) -> None:
         button_id = event.button.id or ""
-        if button_id == "previous-week":
+        if button_id in {"plan-tomorrow", "btn-plan-tomorrow"}:
+            self.app.action_plan_tomorrow()
+        elif button_id in {"close-day", "btn-close-day"}:
+            self.app.action_close_day()
+        elif button_id == "previous-week":
             self.action_previous_week()
         elif button_id == "next-week":
             self.action_next_week()

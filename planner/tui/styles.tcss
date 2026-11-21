@@ -30,8 +30,14 @@ Footer {
 .date-toolbar, .filter-toolbar, .action-bar {
     height: auto;
     min-height: 3;
-    padding: 0 1;
+    padding: 0;
     align: center middle;
+}
+
+.action-bar Button {
+    min-width: 6;
+    margin: 0;
+    padding: 0 1;
 }
 
 .date-toolbar Input {
@@ -45,7 +51,7 @@ Footer {
 }
 
 #agenda-main {
-    width: 3fr;
+    width: 1fr;
     height: 1fr;
     border: round #345064;
     padding: 0 1;
@@ -53,11 +59,78 @@ Footer {
 
 #agenda-sidebar {
     width: 1fr;
-    min-width: 28;
     height: 1fr;
     border: round #345064;
     padding: 0 1;
     margin-left: 1;
+}
+
+#view-select {
+    width: 20;
+    margin: 0 1;
+}
+
+.nav-btn {
+    min-width: 14;
+    margin: 0 1;
+}
+
+.date-btn {
+    min-width: 5;
+    margin: 0;
+}
+
+.tasks-header-bar {
+    height: auto;
+    min-height: 3;
+    padding: 0 1;
+    align: center middle;
+}
+
+.tasks-header-bar .section-heading {
+    width: 1fr;
+}
+
+.tasks-header-bar Button {
+    margin-left: 1;
+}
+
+.project-group-header {
+    color: #75d6b1;
+    text-style: bold;
+    padding: 0 1;
+}
+
+.project-header-item {
+    background: #192e40;
+    height: auto;
+    min-height: 2;
+    padding: 0 1;
+    margin-top: 1;
+}
+
+.empty-project-label {
+    color: #8ca3b3;
+    text-style: italic;
+    padding-left: 2;
+}
+
+.empty-project-item {
+    height: auto;
+    min-height: 2;
+    padding: 0 1;
+}
+
+.task-item-row {
+    height: auto;
+    min-height: 2;
+    padding: 0 1;
+    border-bottom: solid #1c2d3d;
+}
+
+.task-item-row.overdue {
+    color: #ff7777;
+    text-style: bold;
 }
 
 .section-heading {
